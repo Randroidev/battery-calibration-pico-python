@@ -1,8 +1,8 @@
 import time
 from output.abstract_output import AbstractOutput
 from output.display_out import DisplayOutput
-from output.terminal_out import TerminalOutput  # Этот файл должен существовать
-from menu.menu_core import MenuSystem
+from output.terminal_out import TerminalOutput
+from menu.menu_system import MenuSystem
 from menu.encoder import RotaryEncoder
 from menu.terminal import TerminalInterface
 

@@ -27,8 +27,8 @@ class SettingsManager:
         with open(self.filename, 'w') as f:
             json.dump(self.settings, f)
 
-    def get(self, key):
-        return self.settings.get(key, 0)
+    def get(self, key, default=None):
+        return self.settings.get(key, default)
 
     def set(self, key, value):
         self.settings[key] = value
