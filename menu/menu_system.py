@@ -12,19 +12,8 @@ class MenuSystem:
         self.encoder = encoder
         self.terminal = terminal
         self.settings = SettingsManager()
+        self._rebuild_menu()
 
-        # Карта действий
-        action_map = {
-            "charge": self._generic_action("Charge"),
-            "discharge": self._generic_action("Discharge"),
-            "calibration": self._generic_action("Calibration"),
-            "demo": self._generic_action("Demo"),
-            "save_settings": self.save_settings_action
-        }
-
-        # Создание меню
-        self.root_menu = create_menu(config.MENU_STRUCTURE, action_map, self.settings)
-        self.current_menu = self.root_menu
         self.menu_stack = []
         self.selected_index = 0
         self.editing = False
@@ -32,18 +21,30 @@ class MenuSystem:
         self.encoder_edit_mode = False
         self.need_redraw = True
 
+    def _rebuild_menu(self):
+        """Перестраивает меню с нуля, сохраняя текущее состояние."""
+        action_map = {
+            "charge": self._generic_action("Charge"),
+            "discharge": self._generic_action("Discharge"),
+            "calibration": self._generic_action("Calibration"),
+            "demo": self._generic_action("Demo"),
+            "load_defaults": self.load_defaults_action
+        }
+        self.root_menu = create_menu(config.MENU_STRUCTURE, action_map, self.settings)
+        self.current_menu = self.root_menu
+        print("INFO: Menu rebuilt.")
+
     def _generic_action(self, name):
         def action():
             self.output.print(f"=== Starting {name} ===")
-            # Здесь может быть логика для каждого действия
         return action
 
-    def save_settings_action(self):
-        self.settings.save()
-        self.output.print("=== Settings saved! ===")
+    def load_defaults_action(self):
+        self.settings.load_defaults()
+        # После загрузки настроек по умолчанию, перестраиваем меню
+        self._rebuild_menu()
         self.need_redraw = True
-        if self.menu_stack:
-            self.current_menu, self.selected_index = self.menu_stack.pop()
+        self.output.print("=== Default settings loaded! ===")
 
     def update(self):
         if self.input_mode:
@@ -53,82 +54,56 @@ class MenuSystem:
         encoder_action = self.encoder.get_action() if self.encoder else None
         terminal_action = self.terminal.get_action()
 
-        action_handled = False
-        if encoder_action:
-            self._handle_encoder_action(encoder_action)
-            action_handled = True
-        elif terminal_action:
-            self._handle_terminal_action(terminal_action)
-            action_handled = True
+        action = encoder_action or terminal_action
 
-        if action_handled or self.need_redraw:
+        if action:
+            self._handle_action(action)
+            self.need_redraw = True
+
+        if self.need_redraw:
             self._update_display()
             self._update_terminal()
             self.need_redraw = False
 
-    def _handle_encoder_action(self, action):
-        if self.encoder_edit_mode:
-            if action in ["left", "right"]:
-                self._change_value(1 if action == "right" else -1)
-            elif action == "enter":
-                self.encoder_edit_mode = False
-                self.editing = False
-        else:
-            if self.editing and action == "enter":
-                current_item = self.current_menu[self.selected_index]
-                if current_item.editable and current_item.value_type != "bool":
-                    self.encoder_edit_mode = True
-                    return  # Prevent normal enter action
-            self._handle_action(action)
-        self.need_redraw = True
-
-    def _handle_terminal_action(self, action):
-        self._handle_action(action)
-        self.need_redraw = True
-
     def _handle_action(self, action):
-        if self.editing and not self.encoder_edit_mode:
+        if self.editing:
             self._handle_edit_action(action)
-        elif not self.editing:
+        else:
             self._handle_nav_action(action)
 
     def _handle_nav_action(self, action):
-        if action == "up":
-            self.selected_index = (self.selected_index - 1) % len(self.current_menu)
-        elif action == "down":
-            self.selected_index = (self.selected_index + 1) % len(self.current_menu)
-        elif action == "enter":
+        if action in ["up", "down"]:
+            if action == "up":
+                self.selected_index = (self.selected_index - 1) % len(self.current_menu)
+            else:
+                self.selected_index = (self.selected_index + 1) % len(self.current_menu)
+        elif action in ["enter", "right"]:
             self._handle_enter()
         elif action == "back":
             self._handle_back()
 
     def _handle_edit_action(self, action):
-        current_item = self.current_menu[self.selected_index]
-        if not current_item.editable:
+        item = self.current_menu[self.selected_index]
+        if not item.editable:
             return
 
-        if action == "left":
-            self._change_value(-1)
-        elif action == "right":
-            self._change_value(1)
+        if action in ["left", "right"]:
+            delta = 1 if action == "right" else -1
+            self._change_value(delta)
         elif action == "enter":
-            if current_item.value_type == "bool":
-                current_item.value = not current_item.value
-                self.settings.set(current_item.settings_key, current_item.value)
-            else:
-                self.input_mode = True
+            self.input_mode = True
         elif action == "back":
             self.editing = False
 
     def _handle_enter(self):
-        current_item = self.current_menu[self.selected_index]
-        if current_item.submenu:
+        item = self.current_menu[self.selected_index]
+        if item.submenu:
             self.menu_stack.append((self.current_menu, self.selected_index))
-            self.current_menu = current_item.submenu
+            self.current_menu = item.submenu
             self.selected_index = 0
-        elif current_item.action:
-            current_item.action()
-        elif current_item.editable:
+        elif item.action:
+            item.action()
+        elif item.editable:
             self.editing = True
 
     def _handle_back(self):
@@ -137,31 +112,50 @@ class MenuSystem:
         elif self.menu_stack:
             self.current_menu, self.selected_index = self.menu_stack.pop()
         else:
-            self.output.print("🔄 Rebooting device...")
+            self.output.print("INFO: Rebooting device...")
             time.sleep(1)
             machine.reset()
 
     def _change_value(self, delta):
         item = self.current_menu[self.selected_index]
         if item.value_type == "int":
-            item.value = max(item.min_val, min(item.max_val, item.value + delta))
+            new_value = max(item.min_val, min(item.max_val, item.value + delta))
         elif item.value_type == "float":
-            item.value = max(item.min_val, min(item.max_val, item.value + delta * 0.1))
-        self.settings.set(item.settings_key, item.value)
+            new_value = max(item.min_val, min(item.max_val, item.value + delta * 0.1))
+        else:
+            return
+
+        item.value = new_value
+        self.settings.set(item.settings_key, new_value)
 
     def _handle_input_mode(self):
         item = self.current_menu[self.selected_index]
-        prompt = f"Enter value for {item.name}:"
+        prompt = f"Enter value for '{item.name}' (current: {item.value}): "
         user_input = self.terminal.get_user_input(prompt)
+
         if user_input is not None:
             try:
                 if item.value_type == "int":
-                    item.value = int(user_input)
+                    new_value = int(user_input)
                 elif item.value_type == "float":
-                    item.value = float(user_input)
-                self.settings.set(item.settings_key, item.value)
+                    new_value = float(user_input)
+                else:
+                    self.output.print(f"ERROR: Cannot manually input value for type '{item.value_type}'.")
+                    return
+
+                # Валидация
+                if item.min_val is not None and new_value < item.min_val:
+                    new_value = item.min_val
+                if item.max_val is not None and new_value > item.max_val:
+                    new_value = item.max_val
+
+                item.value = new_value
+                self.settings.set(item.settings_key, new_value)
+                self.output.print(f"INFO: '{item.name}' set to {new_value}.")
+
             except ValueError:
-                self.output.print("Invalid input!")
+                self.output.print(f"ERROR: Invalid input. Expected a {item.value_type}.")
+
         self.input_mode = False
 
     def _update_display(self):
