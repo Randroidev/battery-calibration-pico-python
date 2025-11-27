@@ -11,7 +11,7 @@ MENU_STRUCTURE = {
             {"name": "Voltage Max", "key": "voltage_max", "type": "int", "min": 0, "max": 500, "default": 420},
             {"name": "Current Limit", "key": "current_limit", "type": "int", "min": 0, "max": 50, "default": 20},
             {"name": "Timeout", "key": "timeout", "type": "int", "min": 1, "max": 3600, "default": 300},
-            {"name": "Save Settings", "action": "save_settings"}
+            {"name": "Load Defaults", "action": "load_defaults"}
         ]
     }
 }
